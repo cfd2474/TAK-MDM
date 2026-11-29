@@ -1,0 +1,185 @@
+# FAQ — general
+
+## Can ATLAS take over devices that another MDM manages?
+
+Not in place. Each device must be factory reset and enrolled with an ATLAS QR
+code. Android lets an app become Device Owner only during setup, and only the
+current owner can hand Device Owner to another app. See
+[Move devices from another MDM](/guides/howto/migrating-from-another-mdm) for the
+order of work and how to bring device names across.
+
+## Does ATLAS need managed Google Play?
+
+No. Apps are sideloaded APK/XAPK. The agent installs them with `PackageInstaller`
+under Device Owner privilege.
+
+ATLAS can *fetch* from Google Play — Apps › Google Play, as one nominated
+account linked under Admin — but that is a download source, not managed Play.
+What arrives is an APK, held like every other upload, and it is still the agent
+that installs it.
+
+## How quickly does a policy change reach a device?
+
+Immediately when the device is online — a long-poll "doorbell" wakes it in the
+same second. Polling on a ~15-minute floor is the correctness guarantee for a
+device that is offline.
+
+## What happens when a device is offline for weeks?
+
+Nothing is lost. On its next check-in it receives one declarative desired state
+and converges. Transient commands (lock, locate) expire rather than surprising a
+device that reappears.
+
+## Can I remove an app with a policy?
+
+Yes — the **blocklist** (`blocked_packages`). An ordinary app is uninstalled; one
+that ships with the device is hidden instead, because a preinstalled app cannot
+be removed.
+
+⚠️ So "removed" means different things for the two cases. Uninstalling destroys
+the app's data and reclaims its storage. Hiding does neither — the app is
+unusable but still there — and it is reversible: take the package off the list
+and the agent unhides it, having only ever hidden what it hid itself.
+
+## Is the console authenticated?
+
+It is meant to sit behind Authentik forward auth (`TAKMDM_ADMIN_AUTH_MODE=forward_auth`).
+The `disabled` mode is for local development and says so loudly.
+
+## Does ATLAS send email?
+
+Yes: alert emails. You choose what is worth an email and who receives it under
+**Admin › General**, and ATLAS sends through the mail server on **Admin › Email
+(SMTP)**. ⚠️ With no mail server set, or nobody on the recipient list, alerts
+are discarded rather than sent, and the page says so. See
+[Alerts](/guides/howto/alerts).
+
+## Can ATLAS send email through InfraTAK?
+
+Yes, and it needs no credentials from you. In **Admin › Email (SMTP)**, tick
+*Use InfraTAK's email configuration* and save. The page then shows what ATLAS
+would send through.
+
+⚠️ **InfraTAK's Email Relay has to be deployed first.** Configure it in the
+InfraTAK console; if it has not been, ATLAS says so on the same page and nothing
+will send. If you set the relay up *after* deploying ATLAS, run an ATLAS update
+so it picks the settings up.
+
+**Test the relay** opens a connection and reads the greeting. It sends nothing.
+⚠️ That proves a mail server answered — not that mail will arrive. The provider
+can still refuse the sender or the domain, and only a real alert email would
+show that.
+
+Why no username or password: the relay is Postfix on the same host, and it
+accepts mail from ATLAS's container without authenticating. Postfix holds the
+provider credential itself, so there is never a copy of it inside ATLAS.
+
+Your own SMTP settings are kept while inheriting, not replaced — untick the box
+and save, and they come straight back.
+
+## Where do I get a Samsung Knox license?
+
+From Samsung, free. A **KPE Premium** key comes from the Knox Admin Portal
+(central.samsungknox.com → **Licenses** → **Manage license keys** → generate a
+Knox Platform for Enterprise Premium key). It lasts 2 years from its first
+activation. Samsung explains it in
+[Knox Platform for Enterprise licenses](https://docs.samsungknox.com/admin/knox-platform-for-enterprise/before-you-begin/knox-platform-for-enterprise-licenses/).
+
+Enter it in **Admin › Samsung Knox**. Every Samsung device on this ATLAS uses
+the same key. ⚠️ While **Enable KNOX** is on with no key, the dashboard's
+**Knox key** tile is red, and Samsung devices skip every Knox setting until a
+key is set and active on them.
+
+## A device's Knox license stays on "Activating"
+
+The device's page shows the license under **OEM license**. **Activating** means
+the device asked Samsung to activate the key and is waiting for the answer.
+Samsung usually answers within a minute. If Samsung does not answer within 20
+minutes, the device asks again by itself, and the page says *"Samsung did not
+answer the last activation request within 20 minutes"*.
+
+To ask again at once, press **Retry activation** under **OEM license**. The
+device does so at its next check-in. The button shows only while the license is
+Activating, Failed or on another key, and you can use it once every 5 minutes.
+It never activates a license that is already active.
+
+If Samsung never answers, check that the device can reach Samsung's servers,
+and collect the device's logs: look for lines with `SamsungLicenseGateway`,
+`KnoxLicenseStatusReceiver` and `OEM license`. When Samsung refuses, the page
+shows Samsung's error code next to the reason.
+
+## Can ATLAS update Google Play services on devices with no Google account?
+
+Yes. Turn on **Keep Google Play services updated by ATLAS** in a policy's App
+Management section. ATLAS downloads the right Google Play services build for
+each device model from Google Play and installs it as the device manager, with
+no prompt on the device. It works with the Play Store disabled.
+
+We tested it on a Galaxy Tab S10 FE (Android 16). Samsung names the Play Store
+as the app that updates Google Play services, and the install still went through
+silently. If the Play Store is not disabled, it can also update Google Play
+services by itself, even with no account. See
+[Keep Google Play services updated](/guides/howto/app-sources#keep-google-play-services-updated).
+
+## Do different device models get different builds of a Google Play app?
+
+Yes. Google Play gives each device model the build that suits it: its screen
+density, CPU type and languages, sometimes a different version. On Apps ›
+Google Play, download with **All my models** and ATLAS gets the app once for each
+of your device models, and each device installs only its own model's parts.
+**Update All Play Apps** does this for every Google Play app in your library. See
+[Google Play](/guides/howto/app-sources#google-play).
+
+## Can ATLAS update apps that came with the device, like Chrome or WebView?
+
+Yes, when Google Play offers them for the device's model. In a policy's **App
+Management** section, list them under **Keep these system apps updated by
+ATLAS**, or press **Google core**. ATLAS downloads each newer build as the
+device's model and installs it with no prompt, only on devices that already have
+the app and only when it is signed like the device's own copy. We tested it on a
+Galaxy Tab S10 FE with WebView, Chrome, Gmail and Samsung's My Files. **Apps ›
+System apps** shows which system apps are behind. Most of Samsung's own apps are
+not on Google Play, so they cannot be updated this way. See
+[Keep system apps updated by ATLAS](/guides/howto/app-sources#keep-system-apps-updated-by-atlas).
+
+## Can app updates happen automatically?
+
+Yes. Under **Admin › Google Play › Automatic Play updates**, choose every how many
+days and at what time ATLAS runs **Update All Play Apps**. Choose a **test group**
+to get new builds first, and set an **App update window** in the policy for the
+hours devices may install them. Devices whose policy says **Always the newest
+build** get the new builds; a pinned build does not move. See
+[Update All Play Apps](/guides/howto/app-sources#update-all-play-apps).
+
+## Can devices restart on a schedule?
+
+Yes. In a Restrictions policy, under **OS updates**, tick the **Scheduled restart
+days** and set **Scheduled restart from** and the **Restart window**. Each device
+restarts once on those days at its own moment inside the window, so a fleet does
+not restart together, and a device on a phone call tries again later in the
+window. It needs agent 0.134.0 or later. To restart one device now, use
+**Restart** on its page. See
+[Scheduled restart](/guides/howto/building-a-policy#scheduled-restart).
+
+
+## An app started after a restart does not work until someone opens it
+
+Some apps, for example a phone (SIP) app, must be on the screen for a while
+before their background part works. Give the app a row under **App Management →
+Start after restart → Timing for each app**, with an **In front** time such as
+30 seconds, and a **Wait** if it needs the network first. **Return to the home
+screen: No** leaves it on the screen. It needs agent 0.135.0 or later.
+ATLAS opens only an app that does not start itself after a restart; if the
+device log says the app "starts itself after a restart; left alone", the timing
+is not used, and **Knox Configurations → Keep apps running** is the next thing
+to try. See
+[Start apps after a restart](/guides/howto/building-a-policy#start-apps-after-a-restart).
+
+## How do I find devices that are behind on OS or Google Play system updates?
+
+On **Manage › Devices**, use the **Updates** filter: **OS update waiting** (also
+7+ and 30+ days) and **Play system update 3+ months old** or **6+ months old**.
+To flag them, add **Maximum days an OS update may wait** or **Maximum Google
+Play system update age** to a Compliance policy. A Google Play system update
+needs a Google account and a visible Play Store, so **Disable Play Store** stops
+them. See [Compliance](/guides/howto/compliance#finding-devices-that-are-behind-on-updates).
