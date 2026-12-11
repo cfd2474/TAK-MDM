@@ -1,0 +1,67 @@
+{#
+  W545 (issues #24, #25): the actions bar over a selectable device table.
+
+  The selection lives in the browser (localStorage, by device id, one key per
+  page) so it survives a refresh, a filter and running an action (D142). The
+  rows carry `<input type="checkbox" data-bulk-id>`; the header box
+  `data-bulk-all` selects every row the filter shows.
+#}
+{% macro bulk_toolbar(key, table, actions, restart_apps=[], group=None) -%}
+<div class="bulk-toolbar panel" id="bulk-actions" data-bulk data-bulk-key="{{ key }}" data-bulk-table="{{ table }}"
+     {% if group %}data-bulk-group-name="{{ group.name }}"{% endif %}>
+  {% set err = request.query_params.get('bulk_error') %}
+  {% if err %}
+    <div class="banner warn" data-bulk-error>
+      Nothing was sent:
+      {% if err == 'out-of-scope' %}one or more selected devices are outside the devices you manage.
+      {% elif err == 'knox-off' %}that action needs Samsung Knox, which is off (Admin › Samsung Knox).
+      {% elif err == 'choose-app' %}choose an app from the library to restart.
+      {% elif err == 'too-many' %}select at most 1000 devices.
+      {% elif err == 'too-many-export' %}export at most 200 devices at a time.
+      {% elif err == 'none' %}select at least one device.
+      {% else %}that action is not available.{% endif %}
+    </div>
+  {% endif %}
+  <div class="toolbar">
+    <strong data-bulk-count>0 selected</strong>
+    <span class="muted" data-bulk-hidden hidden></span>
+    <button type="button" class="ghost compact" data-bulk-clear>Clear selection</button>
+    {% if may('devices.actions') %}
+    <form method="post" action="/bulk-actions" style="margin:0" data-bulk-form>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {% if group %}<input type="hidden" name="group_id" value="{{ group.id }}">{% endif %}
+      <select name="action" aria-label="Action for the selected devices" data-bulk-action>
+        {% for a in actions.values() %}
+          {% if not a.knox or knox_available() %}
+          <option value="{{ a.slug }}"{% if a.confirm %} data-confirm="{{ a.label }}"{% endif %}{% if a.needs_package %} data-needs-package{% endif %}>{{ a.label }}</option>
+          {% endif %}
+        {% endfor %}
+      </select>
+      {% if knox_available() and restart_apps %}
+      <select name="package_name" aria-label="App to restart" data-bulk-package hidden>
+        {% for name in restart_apps %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
+      </select>
+      {% endif %}
+      <button type="submit">Run on selected</button>
+    </form>
+    {% endif %}
+    <form method="post" action="/bulk-actions/export" style="margin:0" data-bulk-form data-bulk-export>
+      <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+      {% if group %}<input type="hidden" name="group_id" value="{{ group.id }}">{% endif %}
+      <select name="kind" aria-label="What to export">
+        <option value="reports">Device reports</option>
+        <option value="policy">Policy config</option>
+      </select>
+      <button type="submit" class="ghost">Export selected</button>
+    </form>
+  </div>
+  <p class="field-tip">
+    Tick devices, or tick the box in the header to select every device the
+    filter shows. The selection stays when you refresh the page, change the
+    filter or run an action, so you can run the next action on the same
+    devices. Devices that are not enrolled yet, or retired, are skipped. Each
+    run opens a page with every device's result, where you can retry the ones
+    that failed. Restart, Lock screen and Power off ask first.
+  </p>
+</div>
+{%- endmacro %}
