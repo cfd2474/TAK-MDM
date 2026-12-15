@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+{% from "_macros.html" import page_header %}
+{% set nav = 'manage' %}
+{% block title %}{{ label }} on {{ table|length }} devices — ATLAS{% endblock %}
+
+{% block content %}
+{# W545 (issues #24, #25): one run of an action on a selection. #}
+{{ page_header(label ~ ' on ' ~ (table|length) ~ ' devices',
+               'Sent ' ~ (batch.created_at | localtime('%Y-%m-%d %H:%M %Z')) ~ ' by ' ~ batch.actor
+               ~ (' from group ' ~ batch.group_name if batch.group_name else ' from the fleet page')) }}
+
+<p class="sub">
+  <a href="{{ back }}#bulk-actions">&larr; Back to the selection</a>
+  &middot; <a href="/bulk-actions/{{ batch.id }}">Refresh</a>
+  {% if batch.retry_of %}&middot; <a href="/bulk-actions/{{ batch.retry_of }}">The run this retried</a>{% endif %}
+</p>
+
+{% if request.query_params.get('nothing') %}
+  <div class="banner good">Nothing to retry: no device failed or expired.</div>
+{% endif %}
+
+<div class="panel" data-bulk-run>
+  <p data-bulk-counts>
+    {% for state, word in [('waiting', 'waiting for the device'), ('done', 'done'), ('checked-in', 'checked in'),
+                           ('failed', 'failed'), ('expired', 'expired'), ('skipped', 'skipped')] %}
+      {% if counts.get(state) %}<span class="pill {{ 'good' if state in ('done', 'checked-in') else ('bad' if state in ('failed', 'expired') else ('warn' if state == 'skipped' else '')) }}">{{ counts[state] }} {{ word }}</span>{% endif %}
+    {% endfor %}
+  </p>
+  {% if retryable and may('devices.actions') %}
+  <form method="post" action="/bulk-actions/{{ batch.id }}/retry" style="margin:0 0 1em" data-bulk-retry>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <button type="submit">Retry the {{ retryable }} that failed or expired</button>
+  </form>
+  {% endif %}
+  <table data-sortable>
+    <thead><tr><th data-sort>Device</th><th data-sort>Serial</th><th data-sort>Result</th><th>Detail</th></tr></thead>
+    <tbody>
+    {% for row in table %}
+      <tr data-bulk-state="{{ row.state }}">
+        <td><a href="/devices/{{ row.device.id }}">{{ row.device.name or row.device.serial_number }}</a></td>
+        <td class="mono">{{ row.device.serial_number }}</td>
+        <td>
+          {% if row.state == 'waiting' %}<span class="pill">{{ 'waiting for the check-in' if batch.action == 'checkin' else 'waiting for the device' }}</span>
+          {% elif row.state == 'done' %}<span class="pill good">done</span>
+          {% elif row.state == 'checked-in' %}<span class="pill good">checked in</span>
+          {% elif row.state == 'failed' %}<span class="pill bad">failed</span>
+          {% elif row.state == 'expired' %}<span class="pill bad">expired</span>
+          {% else %}<span class="pill warn">skipped</span>{% endif %}
+        </td>
+        <td class="muted">{% if row.checked_in_at %}<span data-checked-in-at>{{ row.checked_in_at | localtime('%Y-%m-%d %H:%M:%S %Z') }}</span>{% else %}{{ row.detail or '' }}{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="field-tip">
+    <strong>Waiting</strong>: the device has not taken the command yet. A device
+    that is off or out of coverage takes it when it connects again, until the
+    command expires (Play sound after 1 hour, Lock screen after 3 days).
+    <strong>Failed</strong> shows the device's reason, for example an action the
+    device's agent or model does not support. <strong>Skipped</strong>: nothing
+    was sent, because the device is not enrolled yet or is retired.
+    <strong>Check in now</strong> is not a command: a device reads
+    <strong>checked in</strong>, with the time, once it checks in after the
+    request, and <strong>expired</strong> if it has not within 1 hour.
+  </p>
+</div>
+{% endblock %}
